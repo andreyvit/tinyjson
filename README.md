@@ -1,7 +1,7 @@
 Minimalistic JSON tokenizer/parser for smaller tinygo WASM binaries
 ===================================================================
 
-[![Go reference](https://pkg.go.dev/badge/github.com/andreyvit/tinyjson.svg)](https://pkg.go.dev/github.com/andreyvit/tinyjson) ![Zero dependencies](https://img.shields.io/badge/deps-zero-brightgreen) ![Zero magic](https://img.shields.io/badge/magic-none-brightgreen) ![400 LOC](https://img.shields.io/badge/size-400%20LOC-green) ![100% coverage](https://img.shields.io/badge/coverage-100%25-green) [![Go Report Card](https://goreportcard.com/badge/github.com/andreyvit/tinyjson)](https://goreportcard.com/report/github.com/andreyvit/tinyjson)
+[![Go reference](https://pkg.go.dev/badge/github.com/andreyvit/tinyjson.svg)](https://pkg.go.dev/github.com/andreyvit/tinyjson) ![Zero dependencies](https://img.shields.io/badge/deps-zero-brightgreen) ![Zero magic](https://img.shields.io/badge/magic-none-brightgreen) [![Go Report Card](https://goreportcard.com/badge/github.com/andreyvit/tinyjson)](https://goreportcard.com/report/github.com/andreyvit/tinyjson)
 
 Use this in place of `encoding/json` or `github.com/json-iterator/tinygo` to avoid adding a lot of unnecessary code into your Web Assembly binaries.
 
@@ -11,22 +11,34 @@ Use this in place of `encoding/json` or `github.com/json-iterator/tinygo` to avo
 * Token type is just `[]byte` slice of the input
 * All returned strings are also slices of the input (via `unsafe.String`), except for strings that require processing of escape sequences
 * Assume valid JSON on input, panics if not
-* Blazing-fast
 
 
 Usage
 -----
 
+Use only with known-valid JSON. This is not an input validator; malformed input may panic. Tokens and unescaped strings borrow the input bytes: do not mutate or reuse that buffer while any returned value is in use. Copy retained strings with `strings.Clone` when needed.
+
 Install: `go get github.com/andreyvit/tinyjson@latest`
 
 ```go
-raw := tinyjson.Raw(`{"name":"test","bars":[{"title":"one","count":1},{"title":"two","count":2}]}`)
-var foo Foo
-foo.DecodeJSON(&raw)
-raw.EnsureEOF()
+package main
+
+import (
+	"fmt"
+
+	"github.com/andreyvit/tinyjson"
+)
+
+func main() {
+	raw := tinyjson.Raw(`{"name":"test","bars":[{"title":"one","count":1}]}`)
+	var foo Foo
+	foo.DecodeJSON(&raw)
+	raw.EnsureEOF()
+	fmt.Println(foo.Name, foo.Bars[0].Count) // test 1
+}
 ```
 
-using these example types:
+Add these types and methods to the same file:
 
 ```go
 type Foo struct {
