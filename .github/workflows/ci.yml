@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-go:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go-version: ['1.26.x', '1.27.x']
+        goarch: ['amd64', '386']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go-version }}
+          cache: false
+      - if: matrix.goarch == 'amd64'
+        run: go test -vet=all -race -coverprofile=cover.out ./...
+      - if: matrix.goarch == '386'
+        run: CGO_ENABLED=0 GOARCH=386 go test -vet=all -coverprofile=cover.out ./...
+      - name: Reject uncovered statements
+        if: matrix.go-version == '1.27.x' && matrix.goarch == 'amd64'
+        run: awk 'NR>1 && $NF==0 {print; fail=1} END {exit fail}' cover.out
+
+  test-tinygo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Install TinyGo and Wasmtime
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLO --retry 3 https://github.com/tinygo-org/tinygo/releases/download/v0.45.0/tinygo0.45.0.linux-amd64.tar.gz
+          echo 'a8557e525b8b125b02ca52b6ece5ec3bd9bda8e6d9a04321a3b3a9c5c82bc8a8  tinygo0.45.0.linux-amd64.tar.gz' | sha256sum -c -
+          tar -xzf tinygo0.45.0.linux-amd64.tar.gz
+          echo "$PWD/tinygo/bin" >> "$GITHUB_PATH"
+
+          curl -fsSLO --retry 3 https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.1/wasmtime-v52.0.1-x86_64-linux.tar.xz
+          echo 'd9ba28a44c5eef07c6ca9290264433087895a601aef48ba7ea37d92922fdca9b  wasmtime-v52.0.1-x86_64-linux.tar.xz' | sha256sum -c -
+          tar -xJf wasmtime-v52.0.1-x86_64-linux.tar.xz
+          echo "$PWD/wasmtime-v52.0.1-x86_64-linux" >> "$GITHUB_PATH"
+      - run: tinygo test .
+      - run: tinygo test -target=wasip1 .
