@@ -36,6 +36,31 @@ func TestNext(t *testing.T) {
 	}
 }
 
+func TestLiteralTokens(t *testing.T) {
+	for _, literal := range []string{"true", "false", "null"} {
+		input := Raw(" " + literal + ",1")
+		first := input
+		tok := first.Next()
+		if got := tok.Raw(); got != literal {
+			t.Errorf("first parse of %s returned %q", literal, got)
+		}
+		if got := first.Next().Raw(); got != "," {
+			t.Errorf("after %s got %q, want comma", literal, got)
+		}
+		if got := first.Next().Raw(); got != "1" {
+			t.Errorf("after %s, got %q, want 1", literal, got)
+		}
+		tok[0] = 'x'
+		if input[1] != 'x' {
+			t.Errorf("%s token does not alias input", literal)
+		}
+		second := Raw(" " + literal + ",1")
+		if got := second.Next().Raw(); got != literal {
+			t.Errorf("second parse of %s returned %q", literal, got)
+		}
+	}
+}
+
 func TestSkip(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -80,6 +105,18 @@ func TestStr(t *testing.T) {
 		{`escape tab`, Token(`"\t"`), "\t"},
 		{`multiple escapes`, Token(`"\n\t\f"`), "\n\t\f"},
 		{`escapes with other characters`, Token(`"foo\nbar\tboz\t\\fubar\ffizboz"`), "foo\nbar\tboz\t\\fubar\ffizboz"},
+		{`surrogate pair`, Token(`"\uD83D\uDE00"`), "😀"},
+		{`surrogate pair within text`, Token(`"a\uD83D\uDE00b"`), "a😀b"},
+		{`lone high surrogate`, Token(`"\uD83D"`), "\uFFFD"},
+		{`lone low surrogate`, Token(`"\uDE00"`), "\uFFFD"},
+		{`reversed surrogates`, Token(`"\uDE00\uD83D"`), "\uFFFD\uFFFD"},
+		{`two low surrogates`, Token(`"\uDE00\uDE01"`), "\uFFFD\uFFFD"},
+		{`high surrogate then above low range`, Token(`"\uD83D\uE000"`), "\uFFFD\uE000"},
+		{`high surrogate then escaped newline and hex`, Token(`"\uD83D\nDE00"`), "\uFFFD\nDE00"},
+		{`high surrogate then plain u and hex`, Token(`"\uD83DauDE00"`), "\uFFFDauDE00"},
+		{`high surrogate then BMP`, Token(`"\uD83D\u263A"`), "\uFFFD☺"},
+		{`high surrogate then pair`, Token(`"\uD83D\uD83D\uDE00"`), "\uFFFD😀"},
+		{`high surrogate then newline`, Token(`"\uD83D\n"`), "\uFFFD\n"},
 		{`unicode escape`, Token(`"\u263A"`), "☺"},
 		{`true`, Token("true"), "true"},
 		{`false`, Token("false"), "false"},
@@ -217,6 +254,7 @@ func TestValue(t *testing.T) {
 		{`scientific notation`, `6.022e23`, 6.022e23},
 		{`string`, `"Hello, World!"`, "Hello, World!"},
 		{`empty string`, `""`, ""},
+		{`distinct surrogate pair keys`, `{"\uD83D\uDE00":1,"\uD83D\uDE01":2}`, map[string]any{"😀": 1.0, "😁": 2.0}},
 		{`empty object key and value`, `{"":""}`, map[string]any{"": ""}},
 		{`array`, `[1, "two", 3.0, true, null]`, []any{1.0, "two", 3.0, true, nil}},
 		{`object`, `{"name":"John", "age":30, "city":"New York"}`, map[string]any{"name": "John", "age": 30.0, "city": "New York"}},
@@ -269,6 +307,10 @@ func TestPanics(t *testing.T) {
 		f        func()
 		expected string
 	}{
+		{`peek unknown byte`, func() { raw(`xxx`).Peek() }, "invalid JSON"},
+		{`trailing garbage`, func() { r := raw(`true xxx`); r.Next(); r.EnsureEOF() }, "invalid JSON"},
+		{`short escape after high surrogate`, func() { raw(`"\uD83D\u12"`).Str() }, "invalid JSON"},
+		{`invalid escape after high surrogate`, func() { raw(`"\uD83D\u123Z"`).Str() }, "invalid JSON"},
 		{`bare word`, func() { raw(`xxx`).Next() }, "invalid JSON"},
 		{`unclosed string`, func() { raw(`"xxx`).Next() }, "invalid JSON"},
 		{`unterminated escape`, func() { raw(`"xxx\`).Next() }, "invalid JSON"},

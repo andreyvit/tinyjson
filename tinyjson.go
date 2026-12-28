@@ -54,12 +54,6 @@ var kindByByte = [256]Kind{
 	',': Comma,
 }
 
-var (
-	trueToken  = Token("true")
-	falseToken = Token("false")
-	nullToken  = Token("null")
-)
-
 // Raw returns the source JSON string of the token.
 func (t Token) Raw() string {
 	if t == nil {
@@ -175,7 +169,11 @@ func peekNextTokenKind(data []byte) (kind Kind, remainder []byte) {
 		start++
 	}
 
-	return kindByByte[data[start]], data[start:]
+	k := kindByByte[data[start]]
+	if k == 0 {
+		panic("invalid JSON")
+	}
+	return k, data[start:]
 }
 
 func nextToken(data []byte) (token Token, remainder []byte) {
@@ -196,11 +194,11 @@ func nextToken(data []byte) (token Token, remainder []byte) {
 	case '"':
 		return scanString(data[start:])
 	case 't':
-		return trueToken, data[start+4:]
+		return Token(data[start : start+4]), data[start+4:]
 	case 'f':
-		return falseToken, data[start+5:]
+		return Token(data[start : start+5]), data[start+5:]
 	case 'n':
-		return nullToken, data[start+4:]
+		return Token(data[start : start+4]), data[start+4:]
 	default:
 		k := kindByByte[c]
 		if k == Number {
@@ -276,8 +274,16 @@ func unquoteString(s []byte) string {
 				if err != nil {
 					panic("invalid JSON")
 				}
-				buf.WriteRune(rune(u))
 				i += 4
+				r := rune(u)
+				if 0xD800 <= r && r <= 0xDBFF && i+6 < n && s[i+1] == '\\' && s[i+2] == 'u' {
+					low, err := strconv.ParseUint(unsafe.String(&s[i+3], 4), 16, 32)
+					if err == nil && 0xDC00 <= low && low <= 0xDFFF {
+						r = 0x10000 + (r-0xD800)<<10 + (rune(low) - 0xDC00)
+						i += 6
+					}
+				}
+				buf.WriteRune(r)
 			default:
 				buf.WriteByte(c)
 			}
