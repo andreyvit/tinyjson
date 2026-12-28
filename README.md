@@ -16,7 +16,7 @@ Use this in place of `encoding/json` or `github.com/json-iterator/tinygo` to avo
 Usage
 -----
 
-Use only with known-valid JSON of a known shape. The parser does not validate input. Asking for an incompatible type, an out-of-range integer, or a floating-point overflow causes a panic. On TinyGo WASM, `recover()` may fail on older TinyGo versions or with `-panic=trap`.
+Use only with known-valid JSON of a known shape. The parser does not validate input. Asking for an incompatible type, an out-of-range integer, or a floating-point overflow causes a panic. On TinyGo WASM, `recover()` may fail on older TinyGo versions or with `-panic=trap`. Compiling TinyGo WASM with `-panic=trap` shrinks a typical `tinyjson` binary nearly in half (from ~105 KB to ~57 KB in a sample build); malformed input then traps the WASM module, so the host should catch the trap and discard the instance.
 
 Tokens and unescaped strings borrow the input bytes: do not mutate or reuse that buffer while any returned value is in use. Copy retained strings with `strings.Clone` when needed.
 
