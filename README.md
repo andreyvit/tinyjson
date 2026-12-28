@@ -6,17 +6,19 @@ Minimalistic JSON tokenizer/parser for smaller tinygo WASM binaries
 Use this in place of `encoding/json` or `github.com/json-iterator/tinygo` to avoid adding a lot of unnecessary code into your Web Assembly binaries.
 
 * No reflection
-* Zero allocations (unless you use Value to decode `[]any` or `map[string]any`)
+* Zero allocations except when decoding escaped strings or using `Scalar` or `Value`
 * The input is `[]byte`, avoiding all the complexities with partial inputs
-* Token type is just `[]byte` slice of the input
+* Tokens are read-only slices of the input
 * All returned strings are also slices of the input (via `unsafe.String`), except for strings that require processing of escape sequences
-* Assume valid JSON on input, panics if not
+* Malformed JSON may panic
 
 
 Usage
 -----
 
-Use only with known-valid JSON. This is not an input validator; malformed input may panic. Tokens and unescaped strings borrow the input bytes: do not mutate or reuse that buffer while any returned value is in use. Copy retained strings with `strings.Clone` when needed.
+Use only with known-valid JSON of a known shape. The parser does not validate input. Asking for an incompatible type, an out-of-range integer, or a floating-point overflow causes a panic. On TinyGo WASM, `recover()` may fail on older TinyGo versions or with `-panic=trap`.
+
+Tokens and unescaped strings borrow the input bytes: do not mutate or reuse that buffer while any returned value is in use. Copy retained strings with `strings.Clone` when needed.
 
 Install: `go get github.com/andreyvit/tinyjson@latest`
 
