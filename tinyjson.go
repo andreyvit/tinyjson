@@ -1,5 +1,3 @@
-// tinyjson is a minimalistic JSON tokenizer/parser for producing small tinygo
-// binaries. It assumes a valid JSON input already available as a []byte.
 package tinyjson
 
 import (
@@ -8,25 +6,27 @@ import (
 	"unsafe"
 )
 
-// Token represents a valid JSON token, nil when EOF, non-empty otherwise
+// Token is a read-only slice of the input JSON representing a single token,
+// or nil at [EOF].
 type Token []byte
 
-// Kind is generally the first character of a token, 0 for EOF, '9' for numbers.
+// Kind identifies the syntactic kind of a [Token]. It is generally the token's
+// first byte, 0 for [EOF], and '9' for [Number].
 type Kind byte
 
 const (
-	EOF         Kind = 0
-	StartObject Kind = '{'
-	EndObject   Kind = '}'
-	StartArray  Kind = '['
-	EndArray    Kind = ']'
-	String      Kind = '"'
-	Number      Kind = '9'
-	True        Kind = 't'
-	False       Kind = 'f'
-	Null        Kind = 'n'
-	Colon       Kind = ':'
-	Comma       Kind = ','
+	EOF         Kind = 0   // end of JSON input
+	StartObject Kind = '{' // opening object brace '{'
+	EndObject   Kind = '}' // closing object brace '}'
+	StartArray  Kind = '[' // opening array bracket '['
+	EndArray    Kind = ']' // closing array bracket ']'
+	String      Kind = '"' // quoted JSON string
+	Number      Kind = '9' // JSON number
+	True        Kind = 't' // JSON boolean true
+	False       Kind = 'f' // JSON boolean false
+	Null        Kind = 'n' // JSON literal null
+	Colon       Kind = ':' // object key/value separator ':'
+	Comma       Kind = ',' // member or element separator ','
 )
 
 var kindByByte = [256]Kind{
@@ -54,7 +54,8 @@ var kindByByte = [256]Kind{
 	',': Comma,
 }
 
-// Raw returns the source JSON string of the token.
+// Raw returns the source JSON text of the token, or "" for a nil [EOF] token.
+// The returned string always borrows the input buffer via [unsafe.String].
 func (t Token) Raw() string {
 	if t == nil {
 		return ""
@@ -62,7 +63,7 @@ func (t Token) Raw() string {
 	return unsafe.String(&t[0], len(t))
 }
 
-// Kind returns the kind of the token, generally its first character, 0 for EOF, '9' for numbers.
+// Kind returns the [Kind] of the token, or [EOF] if t is nil.
 func (t Token) Kind() Kind {
 	if t == nil {
 		return EOF
@@ -70,7 +71,11 @@ func (t Token) Kind() Kind {
 	return kindByByte[t[0]]
 }
 
-// Scalar returns a Go scalar value corresponding to this token, panics if impossible.
+// Scalar returns the Go scalar value for t: nil for [EOF] or [Null], float64
+// for [Number], string for [String], and bool for [True] or [False]. Unescaped
+// strings borrow the input buffer via [unsafe.String]. Scalar panics on any
+// other token kind, an out-of-range float, or a malformed \u escape or
+// trailing backslash in a string.
 func (t Token) Scalar() any {
 	switch t.Kind() {
 	case EOF, Null:
@@ -88,9 +93,12 @@ func (t Token) Scalar() any {
 	}
 }
 
-// Str returns an unquoted Go string value corresponding to this token, with
-// escape sequences handled. Returns an empty string for null or EOF, and
-// the original JSON strings for false, true and numbers. Panics otherwise.
+// Str returns the unquoted Go string for t, decoding escape sequences when
+// present. It returns "" for [Null] or [EOF], and the raw JSON text for
+// [True], [False], and [Number]. Unescaped strings and raw text for [True],
+// [False], and [Number] borrow the input buffer via [unsafe.String]. Str
+// panics on any other token kind, or on a malformed \u escape or trailing
+// backslash in a string.
 func (t Token) Str() string {
 	switch t.Kind() {
 	case EOF, Null:
@@ -104,7 +112,8 @@ func (t Token) Str() string {
 	}
 }
 
-// Int returns an int value corresponding to this token, panics if impossible.
+// Int parses a [Number] token as a base-10 int using the platform's native int
+// width. It panics if t is not a valid base-10 int or overflows int.
 func (t Token) Int() int {
 	if t.Kind() == Number {
 		if v, err := strconv.ParseInt(t.Raw(), 10, 0); err == nil {
@@ -114,7 +123,9 @@ func (t Token) Int() int {
 	panic("unexpected JSON: " + t.Raw())
 }
 
-// Int64 returns an int64 value corresponding to this token, panics if impossible.
+// Int64 parses a [Number] token as a base-10 int64 across the full 64-bit
+// range on all targets. It panics if t is not a valid base-10 int64 or
+// overflows.
 func (t Token) Int64() int64 {
 	if t.Kind() == Number {
 		if v, err := strconv.ParseInt(t.Raw(), 10, 64); err == nil {
@@ -124,7 +135,9 @@ func (t Token) Int64() int64 {
 	panic("unexpected JSON: " + t.Raw())
 }
 
-// Uint64 returns a uint64 value corresponding to this token, panics if impossible.
+// Uint64 parses a [Number] token as a base-10 uint64 across the full 64-bit
+// range on all targets. It panics if t is not a valid base-10 uint64 or
+// overflows.
 func (t Token) Uint64() uint64 {
 	if t.Kind() == Number {
 		if v, err := strconv.ParseUint(t.Raw(), 10, 64); err == nil {
@@ -134,7 +147,8 @@ func (t Token) Uint64() uint64 {
 	panic("unexpected JSON: " + t.Raw())
 }
 
-// Float returns a float64 value corresponding to this token, panics if impossible.
+// Float parses a [Number] token as a float64. It panics if t is not a valid
+// float64 or overflows.
 func (t Token) Float() float64 {
 	if t.Kind() == Number {
 		if v, err := strconv.ParseFloat(t.Raw(), 64); err == nil {
@@ -144,7 +158,8 @@ func (t Token) Float() float64 {
 	panic("unexpected JSON: " + t.Raw())
 }
 
-// Bool returns the boolean value corresponding to this token, panics if impossible.
+// Bool returns the boolean value for a [True] or [False] token. It panics on
+// any other token kind.
 func (t Token) Bool() bool {
 	switch t.Kind() {
 	case True:
@@ -305,27 +320,33 @@ func isWhitespace(b byte) bool {
 	return b == ' ' || b == '\n' || b == '\r' || b == '\t'
 }
 
-// Raw is a []byte encoding of an unparsed portion of JSON document.
+// Raw is a []byte cursor over the unparsed remainder of a JSON document.
+// Its zero value (nil) represents [EOF].
 type Raw []byte
 
-// Next returns the next token in the JSON data.
+// Next skips leading whitespace, consumes the next token from raw, and returns
+// it (or nil at [EOF]). It panics on an unrecognized starting byte or
+// unterminated string, and may panic or misread malformed JSON.
 func (raw *Raw) Next() Token {
 	token, remainder := nextToken(*raw)
 	*raw = Raw(remainder)
 	return token
 }
 
-// Peek returns what Next().Kind() would return without advancing past the next
-// token. (Peek does advance past leading whitespace to run in amortized O(1),
-// assuming all tokens will be eventually scanned or skipped over.)
+// Peek returns the [Kind] of the next token (matching [Raw.Next] followed by
+// [Token.Kind]) without consuming the token. Peek advances past leading
+// whitespace so repeated calls run in amortized O(1) time. It panics if the
+// next byte cannot start a JSON token; it does not validate the rest of the
+// token.
 func (raw *Raw) Peek() Kind {
 	kind, remainder := peekNextTokenKind(*raw)
 	*raw = Raw(remainder)
 	return kind
 }
 
-// StartObject ensures the next token is an open curly brace and returns
-// the first object key. Returns nil for an empty object.
+// StartObject consumes an opening brace ('{') and returns the first object key
+// token (after its ':'), or nil for an empty object. It panics if the next
+// token is not [StartObject], and may panic on malformed object syntax.
 //
 // Idiomatic usage:
 //
@@ -339,8 +360,10 @@ func (raw *Raw) StartObject() Token {
 	return raw.ContinueObject()
 }
 
-// ContinueObject returns the next object key, skipping over a comma if any.
-// Returns nil if no more keys are present.
+// ContinueObject skips any commas and returns the next object key token
+// (consuming its following ':'), or consumes '}' and returns nil when no more
+// keys remain. It panics on unexpected [EOF] or unrecognized syntax, and does
+// not validate comma placement.
 func (raw *Raw) ContinueObject() Token {
 again:
 	t := raw.Next()
@@ -360,20 +383,24 @@ again:
 	}
 }
 
-// StartArray ensures the next token is an open square bracket. Follow up with
-// a call to ContinueArray to iterate over the array elements:
+// StartArray consumes an opening bracket ('['). Follow with [Raw.ContinueArray]
+// to iterate over the array elements:
 //
 //	for raw.StartArray(); raw.ContinueArray(); {
-//		// process the next value here via .Next(), .Skip(), .Str(), .Int(), etc.
+//		// process the next value via Next, Skip, Str, Int, etc.
 //	}
+//
+// StartArray panics if the next token is not [StartArray].
 func (raw *Raw) StartArray() {
 	if t := raw.Next(); t.Kind() != StartArray {
 		panic("unexpected JSON: " + t.Raw())
 	}
 }
 
-// ContinueArray skips a comma if present and reports whether another element
-// follows. It consumes the closing bracket when it returns false.
+// ContinueArray skips any commas and reports whether another array element
+// follows. When it returns false, it has consumed the closing ']'. It panics
+// on unexpected [EOF] or an unrecognized starting byte, and does not validate
+// comma placement.
 func (raw *Raw) ContinueArray() bool {
 again:
 	switch raw.Peek() {
@@ -390,8 +417,9 @@ again:
 	}
 }
 
-// Null consumes the next token if it is null and reports whether it did so.
-// It may skip leading whitespace even when it returns false.
+// Null consumes the next token if it is [Null] and reports whether it did so.
+// It may advance past leading whitespace even when it returns false, and panics
+// if the next byte cannot start a JSON token.
 func (raw *Raw) Null() bool {
 	if raw.Peek() == Null {
 		raw.Next()
@@ -400,26 +428,29 @@ func (raw *Raw) Null() bool {
 	return false
 }
 
-// Str returns .Next().Str(), i.e. parses and returns the next string value or panics if impossible; see [Token.Str] for details.
+// Str consumes the next token and returns [Token.Str].
 func (raw *Raw) Str() string { return raw.Next().Str() }
 
-// Int returns .Next().Int(), i.e. parses and returns the next JSON number as an int value or panics if impossible; see [Token.Int].
+// Int consumes the next token and returns [Token.Int].
 func (raw *Raw) Int() int { return raw.Next().Int() }
 
-// Int64 returns .Next().Int64(), i.e. parses and returns the next JSON number as an int64 value or panics if impossible; see [Token.Int64].
+// Int64 consumes the next token and returns [Token.Int64].
 func (raw *Raw) Int64() int64 { return raw.Next().Int64() }
 
-// Uint64 returns .Next().Uint64(), i.e. parses and returns the next JSON number as a uint64 value or panics if impossible; see [Token.Uint64].
+// Uint64 consumes the next token and returns [Token.Uint64].
 func (raw *Raw) Uint64() uint64 { return raw.Next().Uint64() }
 
-// Float returns .Next().Float(), i.e. parses and returns the next JSON number as a float64 value or panics if impossible; see [Token.Float].
+// Float consumes the next token and returns [Token.Float].
 func (raw *Raw) Float() float64 { return raw.Next().Float() }
 
-// Bool returns .Next().Bool(), i.e. parses and returns the next JSON boolean value, or panics if impossible; see [Token.Bool].
+// Bool consumes the next token and returns [Token.Bool].
 func (raw *Raw) Bool() bool { return raw.Next().Bool() }
 
-// Value returns the next JSON value or nil at EOF. It decodes numbers as float64,
-// objects as map[string]any and arrays as []any. An empty array yields a nil []any.
+// Value decodes and returns the next JSON value, or nil at [EOF]. It decodes
+// objects as map[string]any, arrays as []any (nil for an empty array), and
+// scalars via [Token.Scalar]. Unescaped string keys and values borrow the
+// input buffer via [unsafe.String]. Value panics on unexpected tokens and may
+// panic or misread malformed JSON.
 func (raw *Raw) Value() any {
 	t := raw.Next()
 	switch t.Kind() {
@@ -444,7 +475,9 @@ func (raw *Raw) Value() any {
 	}
 }
 
-// Skip advances past the next JSON value (including skipping over objects and arrays).
+// Skip advances past the next JSON value, including nested objects and arrays.
+// It panics on [EOF] or unexpected tokens, and may panic or misread malformed
+// JSON.
 func (raw *Raw) Skip() {
 	t := raw.Next()
 	switch t.Kind() {
@@ -463,7 +496,7 @@ func (raw *Raw) Skip() {
 	}
 }
 
-// EnsureEOF panics if more JSON data is found.
+// EnsureEOF skips trailing whitespace and panics if any trailing data remains in raw.
 func (raw *Raw) EnsureEOF() {
 	if raw.Peek() != EOF {
 		panic("invalid JSON")

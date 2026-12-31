@@ -61,3 +61,55 @@ func Example() {
 	// one 1
 	// two 2
 }
+
+func ExampleRaw_Skip() {
+	raw := tinyjson.Raw(`{"id":42,"meta":{"tags":["a","b"],"extra":true},"name":"tiny"}`)
+	var id int
+	var name string
+	for key := raw.StartObject(); key != nil; key = raw.ContinueObject() {
+		switch key.Str() {
+		case "id":
+			id = raw.Int()
+		case "name":
+			name = raw.Str()
+		default:
+			raw.Skip()
+		}
+	}
+	raw.EnsureEOF()
+
+	fmt.Println(id, name)
+	// Output: 42 tiny
+}
+
+func ExampleRaw_Null() {
+	raw := tinyjson.Raw(`{"name":"tiny","nickname":null}`)
+	var name string
+	var nickname *string
+	for key := raw.StartObject(); key != nil; key = raw.ContinueObject() {
+		switch key.Str() {
+		case "name":
+			name = raw.Str()
+		case "nickname":
+			if !raw.Null() {
+				s := raw.Str()
+				nickname = &s
+			}
+		default:
+			raw.Skip()
+		}
+	}
+	raw.EnsureEOF()
+
+	fmt.Println(name, nickname == nil)
+	// Output: tiny true
+}
+
+func ExampleRaw_Value() {
+	raw := tinyjson.Raw(`{"ok":true,"items":[1,"two",null]}`)
+	val := raw.Value().(map[string]any)
+	raw.EnsureEOF()
+
+	fmt.Println(val["ok"], val["items"])
+	// Output: true [1 two <nil>]
+}
